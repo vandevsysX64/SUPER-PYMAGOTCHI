@@ -1,0 +1,73 @@
+name: Build All Platforms
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            artifact: windows-exe
+          - os: ubuntu-latest
+            artifact: linux-deb
+          - os: ubuntu-24.04-arm
+            artifact: rpi-arm64
+
+    runs-on: ${{ matrix.os }}
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install deps
+        run: |
+          pip install pyinstaller gif-pygame pygame-ce python-dotenv Pillow
+
+      - name: Build with PyInstaller
+        shell: bash
+        run: |
+          if [ "${{ matrix.os }}" = "windows-latest" ]; then
+            pyinstaller --onefile --windowed --name SUPER-PYMAGOTCHI \
+              --add-data "assets;assets" \
+              --hidden-import gif_pygame \
+              --copy-metadata pygame-ce \
+              --copy-metadata gif-pygame \
+              --copy-metadata Pillow \
+              main.py
+          else
+            pyinstaller --onefile --name super-pymagotchi \
+              --add-data "assets:assets" \
+              --hidden-import gif_pygame \
+              --copy-metadata pygame-ce \
+              --copy-metadata gif-pygame \
+              --copy-metadata Pillow \
+              main.py
+          fi
+
+      - name: Package .deb (Linux only)
+        if: matrix.os == 'ubuntu-latest'
+        run: |
+          mkdir -p debian/DEBIAN debian/usr/local/bin
+          cp dist/super-pymagotchi debian/usr/local/bin/
+          cat > debian/DEBIAN/control << 'EOF'
+          Package: super-pymagotchi
+          Version: 1.0
+          Architecture: amd64
+          Maintainer: megvan
+          Description: Virtual Pet Game
+          EOF
+          dpkg-deb --build debian super-pymagotchi_amd64.deb
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.artifact }}
+          path: |
+            dist/*
+            *.deb
